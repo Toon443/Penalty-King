@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Penalty's</title>
+<style>
+  :root { --nacht:#10203a; --krijt:#f4f1e6; --geel:#ffd23f; --rood:#e5484d; --groen:#4cc38a; }
+  * { box-sizing:border-box; margin:0; }
+  [hidden] { display:none !important; }
+  body { height:100dvh; overflow:hidden; background:var(--nacht); color:var(--krijt);
+         font:600 17px/1.4 "Trebuchet MS","Segoe UI",sans-serif; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; touch-action:none; }
+  #bord { position:fixed; top:max(8px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+          width:min(96vw,760px); display:flex; flex-wrap:wrap; justify-content:center; gap:5px; pointer-events:none; }
+  #bord div { flex:0 1 auto; width:calc(25% - 4px); max-width:150px; display:grid; grid-template-columns:1fr auto; gap:0 6px;
+              padding:4px 9px; background:#0a1526e6; border-radius:6px; border-left:5px solid var(--shirt); font-size:15px; }
+  #bord b { color:var(--geel); font-variant-numeric:tabular-nums; }
+  #bord small { grid-column:1/-1; font-size:12px; line-height:1.2; min-height:1.2em; color:#c5cddb; }
+  #bord .actief { background:#24447a; }
+  @media (min-width:700px) { #bord { width:min(100vw - 190px,760px); } }
+  @media (max-width:699px) { #ronde { line-height:44px !important; } }
+  #knopMenu { position:fixed; z-index:2; top:max(8px,env(safe-area-inset-top)); right:max(8px,env(safe-area-inset-right));
+              width:auto; min-height:44px; padding:4px 16px; }
+  dialog { margin:auto; border:0; padding:0; background:none; width:min(100% - 32px,380px); }
+  dialog::backdrop { background:#0a1526b8; }
+  input[type=range] { padding:0; border:0; background:none; accent-color:var(--nacht); }
+  #geluidLabel { grid-template-columns:1fr auto; }
+  #geluidLabel input { grid-column:1/-1; }
+  button.zeker { background:#a3212a; color:#fff; }
+  #ronde { flex:0 0 100%; text-align:center; font-size:14px; line-height:16px; text-shadow:0 1px 3px #000; }
+  .naam { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #onder { position:fixed; left:50%; bottom:max(14px,env(safe-area-inset-bottom)); transform:translateX(-50%);
+           width:min(94vw,440px); text-align:center; pointer-events:none; }
+  #uitleg { display:inline-block; padding:6px 14px; background:#0a1526e6; border-radius:8px; }
+  #emotes { display:flex; gap:6px; margin-bottom:8px; pointer-events:auto; }
+  #emotes button { flex:1; min-height:44px; padding:4px 2px; font-size:15px; box-shadow:0 2px 0 #0a1526; }
+  #klok { height:6px; margin-top:8px; border-radius:3px; background:#0a1526b3; overflow:hidden; }
+  #klok i { display:block; height:100%; background:var(--geel); transform-origin:left; }
+  .scherm { position:fixed; inset:0; display:grid; place-items:center; padding:64px 16px 16px; overflow:auto; background:#0a1526b8; }
+  .kaart { width:min(100%,380px); display:grid; gap:12px; padding:24px; background:var(--krijt); color:var(--nacht); border-radius:12px; }
+  h1 { font-size:34px; line-height:1.05; letter-spacing:-.5px; }
+  label { display:grid; gap:4px; font-size:15px; }
+  input, button { font:inherit; min-height:48px; border-radius:8px; padding:8px 14px; width:100%; }
+  input { border:2px solid #8a93a3; background:#fff; color:inherit; }
+  button { border:0; cursor:pointer; background:#dcd8c8; color:var(--nacht); }
+  button:hover { background:#cfcab7; }
+  button.hoofd { background:var(--nacht); color:var(--krijt); }
+  button.hoofd:hover { background:#1d3558; }
+  :focus-visible { outline:3px solid #2f7de1; outline-offset:2px; }
+  .rij { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .code { font-size:52px; letter-spacing:8px; text-align:center; line-height:1.1; text-transform:uppercase; }
+  .code::placeholder { color:#c3c7cf; }
+  .stapper { display:grid; grid-template-columns:48px 1fr 48px; align-items:center; text-align:center; }
+  .stapper b { font-size:26px; }
+  button:disabled { opacity:.45; cursor:default; }
+  ol { list-style:none; padding:0; display:grid; gap:4px; }
+  li { display:flex; justify-content:space-between; gap:8px; padding:6px 12px; border-radius:6px; background:#e6e2d3; }
+  li.leeg { background:none; box-shadow:inset 0 0 0 2px #cfcab7; color:#5d6676; }
+  #melding, #lobbyMelding { color:#a3212a; }
+</style>
+</head>
+<body>
+<canvas id="veld" aria-label="Het doel. Sleep de bal of de keeper, of gebruik de pijltjestoetsen en spatie."></canvas>
+
+<div id="bord" hidden></div>
+<div id="onder" hidden><div id="emotes" role="group" aria-label="Schijnbewegingen">
+  <button data-emote="links">Links</button><button data-emote="rechts">Rechts</button><button data-emote="spring">Spring</button><button data-emote="zwaai">Zwaai</button><button data-emote="wiebel">Wiebel</button></div><span id="uitleg" role="status"></span><div id="klok"><i></i></div></div>
+
+<button id="knopMenu">Menu</button>
+<dialog id="opties" aria-labelledby="optiesTitel"><div class="kaart">
+  <h1 id="optiesTitel">Menu</h1>
+  <label id="geluidLabel">Geluid <span id="geluidTekst"></span><input type="range" id="geluid" min="0" max="100" step="5"></label>
+  <button id="knopPauze">Pauze</button>
+  <button id="knopStop" data-tekst="Spel beëindigen">Spel beëindigen</button>
+  <button id="knopVerlaat" data-tekst="Spel verlaten">Spel verlaten</button>
+  <button class="hoofd" id="knopSluit">Sluiten</button>
+</div></dialog>
+
+<div class="scherm" id="pauze" hidden><div class="kaart">
+  <h1>Pauze</h1><p id="pauzeTekst" role="status"></p>
+  <button class="hoofd" id="knopVerder">Verder spelen</button>
+</div></div>
+
+<div class="scherm" id="menu"><div class="kaart">
+  <h1>Penalty's</h1>
+  <p id="melding" role="alert" hidden></p>
+  <label>Je naam <input id="naam" maxlength="12" autocomplete="nickname" placeholder="Speler"></label>
+  <button class="hoofd" id="knopMaak">Maak lobby aan</button>
+  <button class="hoofd" id="knopJoin">Join vrienden</button>
+</div></div>
+
+<div class="scherm" id="join" hidden><form class="kaart" id="codeForm">
+  <label>Code van je vriend <input class="code" id="codeInvoer" maxlength="4" placeholder="ABCD" autocapitalize="characters" autocomplete="off" required></label>
+  <button class="hoofd">Join</button>
+  <button type="button" id="knopTerug">Terug</button>
+</form></div>
+
+<div class="scherm" id="lobby" hidden><div class="kaart">
+  <p id="lobbyMelding" role="alert" hidden></p>
+  <div><p>Geef deze code aan je vrienden</p><div class="code" id="code"></div></div>
+  <button id="knopDeel">Link delen</button>
+  <div class="rij" id="kiesAantal"><div><p>Spelers</p>
+    <div class="stapper"><button id="min" aria-label="Minder spelers">−</button><b id="aantal"></b><button id="plus" aria-label="Meer spelers">+</button></div></div>
+    <div><p>Rondes</p>
+    <div class="stapper"><button id="minRonde" aria-label="Minder rondes">−</button><b id="rondes"></b><button id="plusRonde" aria-label="Meer rondes">+</button></div></div></div>
+  <p id="rondeUitleg"></p>
+  <ol id="lobbySpelers"></ol>
+  <button class="hoofd" id="knopStart"></button>
+  <button class="weg">Lobby verlaten</button>
+</div></div>
+
+<div class="scherm" id="einde" hidden><div class="kaart">
+  <h1 id="eindTitel"></h1>
+  <ol id="uitslag"></ol>
+  <button class="hoofd" id="knopOpnieuw">Nog een keer</button>
+  <button id="knopLobby">Terug naar de lobby</button>
+  <button class="weg">Naar het menu</button>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const HALF = 3.66, HOOG = 2.44, BEREIK = 1.5;   // zelfde maten als in spel.py
+const uitkomsten = { goal:"GOAL!", gered:"Gered!", naast:"Naast!", over:"Over!" };
+
+// ---------- Verbinding met de server ----------
+let ws, vervangen = false;
+let mijnId = sessionStorage.getItem("id");
+if (!mijnId) {
+  mijnId = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  sessionStorage.setItem("id", mijnId);
+}
+function verbind() {
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  ws.onopen = () => ws.send(JSON.stringify({ soort:"hallo", id:mijnId }));
+  ws.onmessage = e => ontvang(JSON.parse(e.data));
+  ws.onclose = e => {
+    if (e.code === 4000) { vervangen = true; toonMenu("Het spel is in een ander tabblad geopend."); return; }
+    $("uitleg").textContent = "Verbinding kwijt, opnieuw verbinden…";
+    setTimeout(verbind, 1500);
+  };
+}
+function stuur(soort, extra = {}) {
+  if (vervangen) { location.reload(); return; }
+  if (ws.readyState !== 1) { melding("Nog geen verbinding met de server. Probeer het zo weer."); return; }
+  ws.send(JSON.stringify({ soort, naam:$("naam").value, ...extra }));
+}
+
+// ---------- Schermen ----------
+const kleuren = ["#ffd23f", "#ff8a3d", "#5cc8ff", "#c79bff", "#7be08a", "#ff8fb8", "#f4f1e6", "#35d0c0"];
+let toestand = null;    // laatste bericht van de server tijdens een wedstrijd
+let lobby = null;       // laatste lobbybericht
+let start = 0;          // wanneer het laatste bericht binnenkwam
+let rol = "";           // "schutter", "keeper" of "kijker"
+let magSlepen = false, sleept = false;
+let emote = null;       // schijnbeweging van de keeper: { naam, start }
+let mik = null;         // de plek waar je heen sleept
+
+function toon(naam) {
+  for (const s of ["menu", "join", "lobby", "einde"]) $(s).hidden = s !== naam;
+  $("bord").hidden = $("onder").hidden = naam !== "spel";
+  werkMenuBij();
+}
+// Laat in het menu alleen de knoppen zien die nu iets doen.
+function werkMenuBij() {
+  const inSpel = !$("bord").hidden, host = inSpel && toestand.ben_host, stil = inSpel && toestand.pauze;
+  $("knopPauze").hidden = $("knopStop").hidden = !host;
+  $("knopPauze").textContent = stil ? "Verder spelen" : "Pauze";
+  $("knopVerlaat").hidden = !$("menu").hidden || !$("join").hidden;
+  $("knopVerlaat").dataset.tekst = $("lobby").hidden ? "Spel verlaten" : "Lobby verlaten";
+  if (!$("knopVerlaat").classList.contains("zeker")) $("knopVerlaat").textContent = $("knopVerlaat").dataset.tekst;
+  $("pauze").hidden = !stil;
+  $("knopVerder").hidden = !host;
+  if (stil) $("pauzeTekst").textContent = host ? "Iedereen wacht op jou." : `${toestand.host} heeft het spel stilgezet.`;
+}
+function zetTekst(id, tekst) { $(id).textContent = tekst || ""; $(id).hidden = !tekst; }
+function melding(tekst) { zetTekst("melding", tekst); }
+function stopSpel() { toestand = null; magSlepen = sleept = false; mik = null; }
+function toonMenu(tekst) { stopSpel(); melding(tekst); toon("menu"); }
+function maakLijst(lijst, regels) {
+  $(lijst).replaceChildren(...regels.map(([links, rechts, leeg]) => {
+    const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
+    a.className = "naam"; a.textContent = links; b.textContent = rechts; li.className = leeg ? "leeg" : "";
+    li.append(a, b); return li;
+  }));
+}
+
+function ontvang(b) {
+  if (b.soort === "menu") return toonMenu(b.tekst);
+  if (b.soort === "lobby") {
+    stopSpel(); lobby = b;
+    const host = b.jij === 0, vrij = b.aantal - b.spelers.length;
+    zetTekst("lobbyMelding", b.tekst);
+    $("code").textContent = b.code;
+    $("knopDeel").textContent = "Link delen";
+    $("kiesAantal").hidden = !host;
+    $("aantal").textContent = b.aantal;
+    $("min").disabled = b.aantal <= Math.max(2, b.spelers.length);
+    $("plus").disabled = b.aantal >= b.max;
+    $("rondes").textContent = b.rondes;
+    $("minRonde").disabled = b.rondes <= 1;
+    $("plusRonde").disabled = b.rondes >= b.max_rondes;
+    $("rondeUitleg").textContent = (host ? "" : `${b.aantal} spelers, ${b.rondes} ${b.rondes === 1 ? "ronde" : "rondes"}. `)
+      + (b.rondes % b.aantal ? "Let op: niet iedereen is even vaak keeper." : "Iedereen is even vaak keeper.");
+    maakLijst("lobbySpelers", [
+      ...b.spelers.map((s, i) => [s.naam + (i === b.jij ? " (jij)" : ""), s.offline ? "offline" : i === 0 ? "host" : ""]),
+      ...Array.from({ length:vrij }, () => ["Vrije plek", "", true])]);
+    $("knopStart").disabled = !host;
+    $("knopStart").textContent = !host ? "Wachten tot " + b.spelers[0].naam + " start" : vrij ? "Start (computer vult aan)" : "Start";
+    return toon("lobby");
+  }
+  if (b.soort === "emote") { emote = { naam:b.emote, start:performance.now() }; return; }
+  if (b.soort === "klaar") {
+    if (!toestand || toestand.soort !== "beurt") return;
+    toestand.klaar = b.klaar; tekenBord(toestand.spelers);
+    if (!magSlepen) $("uitleg").textContent = uitleg();
+    return;
+  }
+  if (b.soort === "pauze") {
+    if (!toestand || $("bord").hidden) return;
+    Object.assign(toestand, { pauze:b.pauze, host:b.host, ben_host:b.ben_host });
+    if (toestand.soort === "beurt") {
+      toestand.klaar = b.klaar; toestand.seconden = b.seconden; start = performance.now();
+      const mag = rol !== "kijker" && !b.klaar.includes(toestand.jij);
+      if (sleept || (mag && !magSlepen)) { sleept = false; mik = null; }
+      magSlepen = mag; tekenBord(toestand.spelers); $("uitleg").textContent = uitleg();
+    }
+    return werkMenuBij();
+  }
+  toestand = b; start = performance.now(); emote = null;
+  rol = b.jij === b.schutter ? "schutter" : b.jij === b.keeper ? "keeper" : "kijker";
+  sleept = false;
+  $("emotes").hidden = b.soort !== "beurt" || rol !== "keeper";
+
+  if (b.soort === "beurt") {
+    mik = null; magSlepen = rol !== "kijker" && !b.klaar.includes(b.jij);
+    tekenBord(b.spelers);
+    $("uitleg").textContent = uitleg();
+    return toon("spel");
+  }
+  magSlepen = false; mik = null;
+  if (b.soort === "resultaat") {
+    // Tijdens de vlucht van de bal verklappen we de nieuwe stand nog niet.
+    const punt = { goal:b.schutter, gered:b.keeper }[b.bal.uitkomst];
+    tekenBord(b.spelers.map((s, i) => i === punt ? { ...s, punten:s.punten - 1 } : s));
+    $("uitleg").textContent = "Allebei gekozen, daar gaat de bal…";
+    setTimeout(() => { if (toestand === b) speelTrap(); }, 500);
+    setTimeout(() => { if (toestand === b) (b.bal.uitkomst === "goal" ? speelGejuich : speelOeh)(); }, 1100);
+    setTimeout(() => {
+      if (toestand !== b) return;
+      tekenBord(b.spelers);
+      $("uitleg").textContent = uitkomsten[b.bal.uitkomst] + (punt === undefined ? "" : ` 1 punt voor ${punt === b.jij ? "jou" : b.spelers[punt].naam}`);
+    }, 1300);
+    return toon("spel");
+  }
+  if (b.soort === "einde") {
+    const hoogste = Math.max(...b.spelers.map(s => s.punten));
+    const winnaars = b.spelers.filter(s => s.punten === hoogste);
+    const jijWint = b.spelers[b.jij].punten === hoogste;
+    $("eindTitel").textContent = b.gestopt ? "Spel beëindigd" : winnaars.length > 1 ? (jijWint ? "Gedeelde winst!" : "Gelijkspel aan kop")
+      : jijWint ? "Jij wint!" : winnaars[0].naam + " wint";
+    maakLijst("uitslag", b.spelers.map((s, i) => ({ ...s, i })).sort((p, q) => q.punten - p.punten)
+      .map(s => [`${1 + b.spelers.filter(a => a.punten > s.punten).length}. ${s.naam}${s.i === b.jij ? " (jij)" : ""}`, s.punten]));
+    $("knopOpnieuw").disabled = !b.ben_host;
+    $("knopOpnieuw").textContent = b.ben_host ? "Nog een keer" : `Wachten op ${b.host}`;
+    $("knopLobby").hidden = !b.ben_host;
+    return toon("einde");
+  }
+}
+function uitleg() {
+  const wacht = [toestand.schutter, toestand.keeper].filter(i => !toestand.klaar.includes(i));
+  if (rol !== "kijker" && !magSlepen)
+    return "Klaar! " + (wacht.length && wacht[0] !== toestand.jij ? `Wachten tot ${toestand.spelers[wacht[0]].naam} kiest` : "Even wachten…");
+  if (rol === "schutter") return "Sleep de bal naar de plek waar je wilt schieten";
+  if (rol === "keeper") return "Sleep de keeper naar de kant waar je heen duikt";
+  const s = toestand.spelers;
+  return `${s[toestand.schutter].naam} schiet, ${s[toestand.keeper].naam} is keeper`;
+}
+function tekenBord(spelers) {
+  const ronde = document.createElement("span");
+  ronde.id = "ronde"; ronde.textContent = `Ronde ${toestand.ronde} van ${toestand.rondes}`;
+  $("bord").replaceChildren(ronde, ...spelers.map((s, i) => {
+    const vak = document.createElement("div"), naam = document.createElement("span"),
+          punten = document.createElement("b"), taak = document.createElement("small");
+    naam.className = "naam"; naam.textContent = i === toestand.jij ? "Jij" : s.naam;
+    punten.textContent = s.punten;
+    taak.textContent = i === toestand.keeper ? "keeper" : i === toestand.schutter ? "schiet" : "";
+    if (taak.textContent && toestand.klaar && toestand.klaar.includes(i)) taak.textContent += " ✓";
+    vak.className = taak.textContent ? "actief" : "";
+    vak.style.setProperty("--shirt", kleuren[i]);
+    vak.append(naam, punten, taak); return vak;
+  }));
+}
+
+try { $("naam").value = localStorage.getItem("naam") || ""; } catch {}
+$("naam").oninput = () => { try { localStorage.setItem("naam", $("naam").value); } catch {} };
+// Via een gedeelde link staat de code al ingevuld.
+const kamer = (new URLSearchParams(location.search).get("lobby") || "").slice(0, 4);
+if (kamer) { $("codeInvoer").value = kamer; history.replaceState(null, "", "/"); }
+$("knopMaak").onclick = () => stuur("maak");
+$("knopJoin").onclick = () => { toon("join"); $("codeInvoer").focus(); };
+$("knopTerug").onclick = () => toonMenu();
+$("codeForm").onsubmit = e => { e.preventDefault(); stuur("join", { code:$("codeInvoer").value }); };
+$("min").onclick = () => stuur("aantal", { aantal:lobby.aantal - 1 });
+$("plus").onclick = () => stuur("aantal", { aantal:lobby.aantal + 1 });
+$("minRonde").onclick = () => stuur("rondes", { rondes:lobby.rondes - 1 });
+$("plusRonde").onclick = () => stuur("rondes", { rondes:lobby.rondes + 1 });
+document.querySelectorAll("#emotes button").forEach(k => k.onclick = () => stuur("emote", { emote:k.dataset.emote }));
+$("knopStart").onclick = $("knopOpnieuw").onclick = () => stuur("start");
+$("knopLobby").onclick = () => stuur("lobby");
+$("knopMenu").onclick = () => { werkMenuBij(); $("opties").showModal(); };
+$("knopSluit").onclick = () => $("opties").close();
+$("knopPauze").onclick = () => { stuur("pauze", { aan:!toestand.pauze }); $("opties").close(); };
+$("knopVerder").onclick = () => stuur("pauze", { aan:false });
+// Stoppen en verlaten vragen eerst om een tweede tik.
+function metBevestiging(knop, doe) {
+  const terug = () => { knop.classList.remove("zeker"); knop.textContent = knop.dataset.tekst; };
+  knop.onclick = () => {
+    if (!knop.classList.contains("zeker")) { knop.classList.add("zeker"); knop.textContent = "Zeker weten? Tik nog een keer"; return; }
+    terug(); doe(); $("opties").close();
+  };
+  $("opties").addEventListener("close", terug);
+}
+metBevestiging($("knopStop"), () => stuur("stop"));
+metBevestiging($("knopVerlaat"), () => stuur("weg"));
+document.querySelectorAll(".weg").forEach(k => k.onclick = () => stuur("weg"));
+$("knopDeel").onclick = async () => {
+  const url = location.origin + "/?lobby=" + lobby.code;
+  try {
+    if (navigator.share) await navigator.share({ title:"Penalty's", text:"Doe mee met mijn lobby!", url });
+    else { await navigator.clipboard.writeText(url); $("knopDeel").textContent = "Link gekopieerd"; }
+  } catch (fout) { if (fout.name !== "AbortError") $("knopDeel").textContent = url; }
+};
+
+// ---------- Geluid ----------
+// Alle geluiden worden hier door de browser zelf gemaakt, er zijn geen geluidsbestanden.
+let audio, volume, hardheid = 70;
+try { hardheid = +(localStorage.getItem("geluid") ?? 70); } catch {}
+function zetGeluid() {
+  $("geluid").value = hardheid;
+  $("geluidTekst").textContent = hardheid ? hardheid + "%" : "uit";
+  if (volume) volume.gain.value = (hardheid / 100) ** 2;
+}
+function startAudio() {                   // mag van de browser pas na een tik of toets
+  if (!audio) {
+    const Maker = window.AudioContext || window.webkitAudioContext;
+    if (!Maker) return;
+    audio = new Maker();
+    volume = audio.createGain();
+    volume.connect(audio.destination);
+    zetGeluid();
+  }
+  if (audio.state !== "running") audio.resume();
+}
+addEventListener("pointerup", startAudio); addEventListener("keydown", startAudio);
+$("geluid").oninput = () => {
+  hardheid = +$("geluid").value; zetGeluid();
+  try { localStorage.setItem("geluid", hardheid); } catch {}
+};
+$("geluid").onchange = () => { startAudio(); speelTrap(); };
+zetGeluid();
+
+const kan = () => audio && audio.state === "running";
+const speelTrap = () => kan() && trap(audio, volume);
+const speelGejuich = () => kan() && koor(audio, volume, { duur:2.8, stemmen:26, klinker:[[750, 1], [1250, .7], [2700, .25]], hoog:[230, 520], glij:[.8, 1.15, .95], ruis:.5, hard:.9 });
+const speelOeh = () => kan() && koor(audio, volume, { duur:2, stemmen:22, klinker:[[320, 1], [760, .35]], hoog:[150, 340], glij:[1, 1.12, .72], ruis:.06, hard:1.1 });
+
+function maakRuis(ctx, duur) {
+  const buf = ctx.createBuffer(1, ctx.sampleRate * duur, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const bron = ctx.createBufferSource(); bron.buffer = buf; return bron;
+}
+function trap(ctx, uit) {
+  const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(45, t + .12);
+  g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + .2);
+  o.connect(g).connect(uit); o.start(t); o.stop(t + .2);
+}
+// Een koor van losse stemmen met elk een eigen toon. De klinker maakt er "aaah" of "oeh" van.
+function koor(ctx, uit, k) {
+  const t = ctx.currentTime, mond = ctx.createGain(), totaal = ctx.createGain();
+  totaal.gain.setValueAtTime(0, t);
+  totaal.gain.linearRampToValueAtTime(k.hard, t + .22);
+  totaal.gain.setValueAtTime(k.hard, t + k.duur * .45);
+  totaal.gain.linearRampToValueAtTime(0, t + k.duur);
+  for (const [hz, sterkte] of k.klinker) {
+    const f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = "bandpass"; f.frequency.value = hz; f.Q.value = 4; g.gain.value = sterkte;
+    mond.connect(f).connect(g).connect(totaal);
+  }
+  const rem = ctx.createDynamicsCompressor();
+  totaal.connect(rem).connect(uit);
+  for (let i = 0; i < k.stemmen; i++) {
+    const o = ctx.createOscillator(), g = ctx.createGain(), begin = t + Math.random() * .25;
+    const hz = k.hoog[0] + Math.random() * (k.hoog[1] - k.hoog[0]);
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(hz * k.glij[0], begin);
+    o.frequency.linearRampToValueAtTime(hz * k.glij[1], begin + k.duur * .3);
+    o.frequency.linearRampToValueAtTime(hz * k.glij[2], t + k.duur);
+    g.gain.value = 1.6 / k.stemmen;
+    o.connect(g).connect(mond); o.start(begin); o.stop(t + k.duur);
+  }
+  const ruis = maakRuis(ctx, k.duur), rg = ctx.createGain();
+  rg.gain.value = k.ruis; ruis.connect(rg).connect(mond); ruis.start(t);
+}
+
+// ---------- Besturing ----------
+const veld = $("veld"), c = veld.getContext("2d");
+let publiekPlaat = null;                  // plaatje van het stilzittende publiek
+let B, H, schaal, grond;                  // schermmaten, pixels per meter, hoogte van de doellijn
+function maat() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  B = innerWidth; H = innerHeight; publiekPlaat = null;
+  veld.width = B * dpr; veld.height = H * dpr;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  schaal = Math.min(B * .88 / (2 * HALF), H * .36 / HOOG);
+  grond = Math.max(H * .56, 130 + schaal * HOOG);
+}
+addEventListener("resize", maat); maat();
+const px = x => B / 2 + x * schaal, py = y => grond - y * schaal;
+const klem = (g, a, b) => Math.max(a, Math.min(b, g));
+
+const stipY = () => Math.min(grond + (H - grond) * .55, H - 85);      // hier ligt de bal
+
+// Slepen: pak de bal (of de keeper) vast, sleep naar het doel en laat los.
+let laatste = null;
+function plek(e) {
+  const x = (e.clientX - B / 2) / schaal, y = (grond - e.clientY) / schaal;
+  return rol === "keeper" ? { x:klem(x, -HALF, HALF), y:klem(y, 0, HOOG) }
+    : { x:klem(x, -HALF - 1, HALF + 1), y:Math.min(y, HOOG + 1) };
+}
+veld.onpointerdown = e => {
+  if (!magSlepen || toestand.pauze) return;
+  const y = rol === "keeper" ? py(1) : stipY();
+  if (Math.hypot(e.clientX - B / 2, e.clientY - y) > Math.max(70, schaal * 1.3)) {
+    $("uitleg").textContent = rol === "keeper" ? "Pak de keeper vast en sleep" : "Pak de bal vast en sleep";
+    return;
+  }
+  sleept = true; mik = null; laatste = [e.clientX, e.clientY]; veld.setPointerCapture(e.pointerId);
+};
+veld.onpointermove = e => { if (sleept) { mik = plek(e); laatste = [e.clientX, e.clientY]; } };
+veld.onpointercancel = () => { sleept = false; mik = null; };
+veld.onpointerup = e => {
+  if (!sleept) return;
+  sleept = false;
+  const ver = mik && (rol === "keeper" ? Math.hypot(mik.x, mik.y - 1) > .35 : mik.y > -.5);
+  if (ver) return bevestig();
+  mik = null;
+  $("uitleg").textContent = rol === "keeper" ? "Sleep iets verder om te duiken" : "Sleep de bal door tot in het doel";
+};
+function bevestig() {
+  mik.y = Math.max(0, mik.y); magSlepen = false;
+  stuur("keuze", mik);
+  $("uitleg").textContent = uitleg();
+}
+addEventListener("keydown", e => {
+  if (!magSlepen || sleept || toestand.pauze || $("opties").open || e.target.tagName === "BUTTON" && e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const pijl = { ArrowLeft:[-.25, 0], ArrowRight:[.25, 0], ArrowUp:[0, .2], ArrowDown:[0, -.2] }[e.key];
+  if (pijl) {
+    mik = mik || { x:0, y:1 };
+    mik = { x:klem(mik.x + pijl[0], -HALF, HALF), y:klem(mik.y + pijl[1], 0, HOOG) };
+    e.preventDefault();
+  }
+  if ((e.key === " " || e.key === "Enter") && !e.repeat && mik) { bevestig(); e.preventDefault(); }
+});
+
+// ---------- Tekenen ----------
+function lijn(punten, dikte, kleur) {
+  c.beginPath(); punten.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+  c.lineWidth = dikte; c.strokeStyle = kleur; c.lineCap = c.lineJoin = "round"; c.stroke();
+}
+function cirkel(x, y, r, kleur) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = kleur; c.fill(); }
+
+// Het publiek: juichen bij een goal, handen op het hoofd bij een misser.
+const publiek = ["#2b4166", "#3a5480", "#7a4a5c", "#24385a", "#6b7ca0", "#8a7440"], huid = ["#c98d63", "#e3b48f", "#8a5a3c", "#a87149"];
+const rustig = matchMedia("(prefers-reduced-motion: reduce)");
+function tekenMensen(g, stemming, t) {
+  const stap = 24, onder = grond - schaal * .8, rijen = Math.ceil(onder / 19);
+  g.lineCap = "round";
+  for (let r = rijen; r >= 0; r--) {
+    const y = onder - 8 - r * 19;
+    for (let k = -1, x = (r % 2) * stap / 2 - stap; x < B + stap; x += stap, k++) {
+      const n = (r * 7 + (k + 1) * 13 + (r * k) % 5 + 5) % 60, kleur = publiek[n % 6], vel = huid[(n * 3 + r) % 4];
+      const hop = stemming === "goal" && !rustig.matches ? Math.abs(Math.sin(t * 7 + n)) * 9 * Math.min(1, (3 - t) / .5) : 0, yy = y - hop;
+      g.fillStyle = kleur; g.beginPath(); g.ellipse(x, yy + 9, 9, 9, 0, Math.PI, 0); g.fill(); g.fillRect(x - 9, yy + 9, 18, 14);
+      g.fillStyle = vel; g.beginPath(); g.arc(x, yy - 3, 5, 0, 7); g.fill();
+      if (!stemming) continue;
+      const zwaai = Math.sin(t * 9 + n) * 2;
+      g.strokeStyle = vel; g.lineWidth = 3; g.beginPath();
+      for (const z of [-1, 1]) {
+        g.moveTo(x + z * 8, yy + 4);
+        if (stemming === "goal") g.lineTo(x + z * 9 + zwaai, yy - 11);
+        else { g.lineTo(x + z * 9, yy - 3); g.lineTo(x + z * 3, yy - 7); }
+      }
+      g.stroke();
+    }
+  }
+}
+function tekenPubliek(stemming, t) {
+  if (stemming && t < 3) return tekenMensen(c, stemming, t);
+  if (!publiekPlaat) {
+    publiekPlaat = document.createElement("canvas");
+    publiekPlaat.width = veld.width; publiekPlaat.height = veld.height;
+    const g = publiekPlaat.getContext("2d"); g.setTransform(c.getTransform()); tekenMensen(g);
+  }
+  c.drawImage(publiekPlaat, 0, 0, B, H);
+}
+function tekenVeld(stemming, sinds) {
+  c.fillStyle = "#10203a"; c.fillRect(0, 0, B, H);
+  tekenPubliek(stemming, sinds);
+  // boarding
+  c.fillStyle = "#e5484d"; c.fillRect(0, grond - schaal * .8, B, schaal * .8);
+  c.fillStyle = "#0a152640"; c.fillRect(0, grond - schaal * .12, B, schaal * .12);
+  // gras met banen die naar je toe breder worden
+  for (let i = 0; i < 7; i++) {
+    const a = grond + (H - grond) * (i / 7) ** 1.6, b = grond + (H - grond) * ((i + 1) / 7) ** 1.6;
+    c.fillStyle = i % 2 ? "#2f8f4e" : "#36a058"; c.fillRect(0, a, B, b - a + 1);
+  }
+  lijn([[0, grond], [B, grond]], 3, "#f4f1e6");
+  const d = (H - grond) * .3;
+  lijn([[px(-HALF - 1.2), grond], [px(-HALF - 2.2), grond + d], [px(HALF + 2.2), grond + d], [px(HALF + 1.2), grond]], 3, "#f4f1e6");
+}
+function tekenDoel(bol) {
+  c.fillStyle = "#0a152680"; c.fillRect(px(-HALF), py(HOOG), schaal * 2 * HALF, schaal * HOOG);
+  // het net bolt uit op de plek waar de bal binnenkomt
+  const duw = (x, y) => {
+    if (!bol) return [px(x), py(y)];
+    const k = bol.kracht * Math.exp(-((x - bol.x) ** 2 + (y - bol.y) ** 2) / .5);
+    return [px(x + (bol.x - x) * k), py(y + (bol.y - y) * k)];
+  };
+  const reeks = (n, f) => Array.from({ length:n + 1 }, (_, i) => f(i / n));
+  for (let i = 0; i <= 24; i++) lijn(reeks(12, t => duw(-HALF + i / 24 * 2 * HALF, t * HOOG)), 1, "#f4f1e666");
+  for (let i = 0; i <= 8; i++) lijn(reeks(30, t => duw(-HALF + t * 2 * HALF, i / 8 * HOOG)), 1, "#f4f1e666");
+  lijn([[px(-HALF), grond], [px(-HALF), py(HOOG)], [px(HALF), py(HOOG)], [px(HALF), grond]], Math.max(5, schaal * .12), "#fff");
+}
+function tekenKeeper(doel, t, shirt, houding = {}) {
+  const wieg = Math.sin(performance.now() / 260) * .04 * (1 - t);
+  const hoek = klem(doel.x / 2.2, -1, 1) * 1.3 * t, meng = (a, b) => a + (b - a) * t;
+  const hx = meng(0, doel.x - Math.sin(hoek) * 1.35), hy = meng(.85, Math.max(.35, doel.y - Math.cos(hoek) * 1.35)) + wieg;
+  const langs = (d, z = 0) => [hx + Math.sin(hoek) * d + Math.cos(hoek) * z, hy + Math.cos(hoek) * d - Math.sin(hoek) * z];
+  const p = ([x, y]) => [px(x), py(Math.max(.05, y))], s = schaal;
+  c.globalAlpha = .3; c.fillStyle = "#000"; c.beginPath(); c.ellipse(px(hx), grond + 3, s * .6, s * .09, 0, 0, 7); c.fill(); c.globalAlpha = 1;
+  for (const z of [-1, 1]) {
+    const voet = t < .05 ? [z * .32 + (houding.been || 0), .05] : langs(-.8, z * (.12 + .15 * t));
+    const heup = langs(0, z * .1), knie = [(heup[0] + voet[0]) / 2 - 2 * (houding.been || 0), (heup[1] + voet[1]) / 2];
+    lijn([p(heup), p(knie), p(voet)], s * .17, "#16233b");
+    lijn([p(voet), p([voet[0] + z * .04, voet[1]])], s * .19, "#f4f1e6");
+  }
+  lijn([p(langs(.05)), p(langs(.5))], s * .42, shirt);
+  for (const z of [-1, 1]) {
+    const hand = houding.handen ? houding.handen(z) : [meng(z * .72, doel.x + z * .1), meng(1.15 + wieg, doel.y)];
+    lijn([p(langs(.55, z * .18)), p(hand)], s * .14, shirt);
+    cirkel(...p(hand), s * .12, "#f4f1e6");
+  }
+  const hoofd = p(langs(.92));
+  cirkel(...hoofd, s * .17, "#c98d63");
+  c.beginPath(); c.arc(...hoofd, s * .17, Math.PI + hoek, hoek); c.fillStyle = "#3a2418"; c.fill();
+}
+// Schijnbewegingen: de keeper doet alsof, en staat daarna weer in het midden.
+function tekenEmote(naam, deel, shirt) {
+  const heen = Math.sin(deel * Math.PI), midden = { x:0, y:1 };
+  if (naam === "links") return tekenKeeper({ x:-2.4, y:.9 }, heen * .6, shirt);
+  if (naam === "rechts") return tekenKeeper({ x:2.4, y:.9 }, heen * .6, shirt);
+  if (naam === "wiebel") return tekenKeeper(midden, 0, shirt, { been:.14 * Math.sin(deel * 28) * heen });
+  if (naam === "zwaai") return tekenKeeper(midden, 0, shirt, { handen:z => [z * .5 + .28 * Math.sin(deel * 25), 1.15 + .95 * Math.min(1, heen * 1.6)] });
+  c.save(); c.translate(0, -heen * schaal * .5);
+  tekenKeeper(midden, 0, shirt, { handen:z => [z * .45, 1.15 + .85 * heen] });
+  c.restore();
+}
+function tekenBal(x, y, r, draai) {
+  cirkel(x, y, r, "#fff");
+  c.save(); c.beginPath(); c.arc(x, y, r, 0, 7); c.clip();
+  cirkel(x + Math.cos(draai) * r * .2, y + Math.sin(draai) * r * .2, r * .32, "#16233b");
+  for (let i = 0; i < 5; i++) { const a = draai + i * 1.257; cirkel(x + Math.cos(a) * r * .95, y + Math.sin(a) * r * .95, r * .26, "#16233b"); }
+  c.restore();
+  c.beginPath(); c.arc(x, y, r, 0, 7); c.lineWidth = 1; c.strokeStyle = "#16233b"; c.stroke();
+}
+function teken() {
+  const nu = performance.now(), t = (nu - start) / 1000, y0 = stipY();
+  const bezig = toestand && toestand.soort === "resultaat";
+  const bal = bezig && toestand.bal, vlucht = klem((t - .5) / .6, 0, 1);
+  const na = Math.max(0, t - 1.1), goal = bal && bal.uitkomst === "goal";
+  tekenVeld(bezig && na > 0 ? (goal ? "goal" : "mis") : null, na);
+  tekenDoel(goal && vlucht === 1 ? { x:bal.x, y:bal.y, kracht:.55 * Math.exp(-na * 3) } : null);
+
+  const tekenDeBal = () => {
+    if (!bezig) {
+      if (rol !== "schutter" || !mik) return tekenBal(B / 2, y0, schaal * .24, 0);
+      // Tijdens het slepen zit de bal aan je vinger, daarna zie je waar je mikt.
+      const [x, y] = sleept ? laatste : [px(mik.x), py(mik.y)];
+      const f = klem((y0 - y) / (y0 - grond), 0, 1);
+      c.setLineDash([2, 12]); lijn([[B / 2, y0], [x, y]], 4, "#ffffffb0"); c.setLineDash([]);
+      if (!sleept) { tekenBal(B / 2, y0, schaal * .24, 0); c.globalAlpha = .6; }
+      tekenBal(x, y, schaal * (.24 - .09 * f), 0); c.globalAlpha = 1;
+      return;
+    }
+    let eindY = bal.y;
+    if (goal && na) eindY = Math.max(.11, bal.y - 4 * na * na);      // valt in het net
+    const f = 1 - (1 - vlucht) ** 1.5;
+    const boog = Math.sin(vlucht * Math.PI) * schaal * .35;
+    tekenBal(B / 2 + (px(bal.x) - B / 2) * f, y0 + (py(eindY) - y0) * f - boog, schaal * (.24 - .11 * f), vlucht * 9);
+  };
+  // Bij een redding pakt de keeper de bal, anders duikt hij naar zijn eigen plek.
+  const eigenDuik = !bezig && rol === "keeper" && mik;
+  const duik = bezig ? (bal.uitkomst === "gered" ? bal : toestand.duik) : eigenDuik || { x:0, y:1 };
+  const d = bezig ? klem((t - .55) / .5, 0, 1) : eigenDuik ? klem(Math.hypot(mik.x, mik.y - 1) / 1.2, 0, 1) : 0;
+  if (eigenDuik) {                          // laat zien wat je kunt pakken
+    c.beginPath(); c.arc(px(mik.x), py(mik.y), schaal * BEREIK, 0, 7);
+    c.fillStyle = "#ffd23f26"; c.fill(); c.lineWidth = 2; c.strokeStyle = "#ffd23f"; c.stroke();
+  }
+  const shirt = kleuren[toestand && toestand.keeper >= 0 ? toestand.keeper : 0];
+  const deel = emote && !bezig && !sleept ? (nu - emote.start) / 900 : 1;    // 0 = begin, 1 = klaar
+  if (deel < 1) tekenEmote(emote.naam, deel, shirt);
+  else tekenKeeper(duik, d * d * (3 - 2 * d), shirt);
+  tekenDeBal();
+
+  if (magSlepen && !mik) {                  // wijs aan wat je moet vastpakken
+    const golf = schaal * .06 * Math.sin(nu / 250);
+    c.beginPath();
+    if (rol === "keeper") c.ellipse(B / 2, py(1.05), schaal * 1.05 + golf, schaal * 1.25 + golf, 0, 0, 7);
+    else c.arc(B / 2, y0, schaal * .42 + golf, 0, 7);
+    c.lineWidth = 3; c.strokeStyle = "#ffd23f"; c.stroke();
+  }
+  const over = toestand && toestand.soort === "beurt" ? klem((toestand.seconden - (toestand.pauze ? 0 : t)) / toestand.denktijd, 0, 1) : 0;    // balk: alleen de laatste 15 seconden
+  $("klok").style.visibility = over * (toestand?.denktijd || 0) > 15 || !over ? "hidden" : "visible";
+  $("klok").firstElementChild.style.transform = `scaleX(${over * (toestand?.denktijd || 0) / 15})`;
+  requestAnimationFrame(teken);
+}
+verbind(); teken();
+</script>
+</body>
+</html>

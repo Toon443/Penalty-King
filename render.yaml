@@ -1,0 +1,9 @@
+# Hiermee weet Render hoe het spel gestart moet worden.
+services:
+  - type: web
+    name: penaltyspel
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
